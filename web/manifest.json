@@ -1,0 +1,20 @@
+{
+  "name": "Strategy Arena · 量化策略与市场语言训练场",
+  "short_name": "Strategy Arena",
+  "description": "手机端盲态跨资产市场语言与量化策略适配训练模拟器",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

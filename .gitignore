@@ -1,0 +1,15 @@
+# Personal progress & local backups (never upload to public repo)
+data/progress.json
+data/progress.bak.json
+data/progress.json.tmp
+
+# Raw & intermediate data caches (reproducible via engine/*.py; web/data/episodes.js IS tracked)
+data/raw/
+data/processed/
+
+# Python & OS artifacts
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+*.log
