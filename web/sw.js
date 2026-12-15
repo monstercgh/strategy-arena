@@ -1,7 +1,7 @@
 // Strategy Arena - Lightweight Offline Service Worker
 // Caches core app shell + episodes.js so mobile play works even offline (e.g. subway).
 
-const CACHE_NAME = 'strategy-arena-v2';
+const CACHE_NAME = 'strategy-arena-v3';
 const ASSETS = [
   './',
   './index.html',

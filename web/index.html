@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#ffffff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Strategy Arena · 市场语言与策略训练场</title>
+  <title>Strategy Arena</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
   <link rel="manifest" href="./manifest.json" />
@@ -14,50 +14,38 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Top Compact Header -->
+    <!-- Single Compact Header (Brand + Nav integrated, zero wasted vertical space) -->
     <header class="top-bar">
       <div class="top-left">
-        <span class="brand-dot"></span>
         <span class="brand-title">Strategy Arena</span>
+        <button id="btn-level-pill" class="level-tag" type="button" aria-label="切换等级">L1</button>
+        <span id="streak-pill" class="streak-tag num" aria-label="连胜">0连胜</span>
       </div>
-      <div class="top-right">
-        <button id="btn-level-pill" class="pill pill-level" type="button" aria-label="切换等级">L1·初识</button>
-        <span id="streak-pill" class="pill pill-streak" aria-label="连胜">🔥 0</span>
-      </div>
+      <nav class="top-nav" aria-label="主导航">
+        <button class="top-nav-btn active" data-tab="play" type="button">刷题</button>
+        <button class="top-nav-btn" data-tab="codex" type="button">图鉴</button>
+        <button class="top-nav-btn" data-tab="profile" type="button">战绩</button>
+      </nav>
     </header>
 
     <!-- Main Scrollable Viewport -->
     <main id="main-view" class="main-content" role="main">
-      <div class="loading-box">正在加载跨资产病例数据包...</div>
+      <div class="loading-box">正在加载跨资产病例...</div>
     </main>
 
-    <!-- Sticky Bottom Thumb Action Bar (only shown on Play/Reveal) -->
+    <!-- Single-Layer Sticky Bottom Action Bar (Only on Play/Reveal) -->
     <div id="thumb-bar" class="thumb-bar hidden"></div>
-
-    <!-- Bottom Navigation Tabs -->
-    <nav class="bottom-nav" aria-label="主导航">
-      <button class="nav-btn active" data-tab="play" type="button">
-        <span class="nav-icon">🎯</span>
-        <span class="nav-label">刷题</span>
-      </button>
-      <button class="nav-btn" data-tab="codex" type="button">
-        <span class="nav-icon">📖</span>
-        <span class="nav-label">图鉴</span>
-      </button>
-      <button class="nav-btn" data-tab="profile" type="button">
-        <span class="nav-icon">📊</span>
-        <span class="nav-label">战绩</span>
-      </button>
-    </nav>
   </div>
 
-  <!-- Bottom Sheet Drawer (Strategy Mechanism / Metric Help / In-Sample Curve) -->
+  <!-- Bottom Sheet Drawer -->
   <div id="sheet-backdrop" class="sheet-backdrop hidden" aria-hidden="true">
     <div id="sheet-panel" class="sheet-panel" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <h3 id="sheet-title">机制速查</h3>
-        <button id="sheet-close" class="icon-btn" type="button" aria-label="关闭">✕</button>
+        <button id="sheet-close" class="close-btn" type="button" aria-label="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
       </div>
       <div id="sheet-body" class="sheet-body"></div>
     </div>
@@ -66,7 +54,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <!-- Synchronously mount frozen episodes bundle (works offline & via LAN server) -->
   <script src="./data/episodes.js"></script>
   <script type="module" src="./js/app.js"></script>
   <script>

@@ -30,13 +30,20 @@ import {
 } from './charts.js';
 
 const PULSE_TITLES = {
-  growth: '经济增长',
-  inflation: '通胀压力',
-  curve: '收益曲线',
-  credit: '信用利差',
-  funding: '融资流动性',
+  growth: '工业产出',
+  inflation: 'CPI 同比',
+  curve: '曲线 10Y-3M',
+  credit: 'Baa 利差',
+  funding: '融资 NFCI',
   eq_bond_corr: '股债相关',
 };
+
+function extractCompactNumber(valueText) {
+  if (!valueText) return '—';
+  const cleaned = String(valueText).replace(/\(.*?\)/g, '').trim();
+  const m = cleaned.match(/([+-]?\d+(?:\.\d+)?%?)\s*$/);
+  return m ? m[1] : cleaned;
+}
 
 const DIR_ARROW = { up: '↗', down: '↘', flat: '→' };
 
@@ -143,8 +150,9 @@ function applyColorScheme() {
 function updateTopBar() {
   const lvl = state.profile?.current_level || 1;
   const cfg = LEVEL_CONFIG[lvl] || LEVEL_CONFIG[1];
-  $levelPill.textContent = cfg.short_name;
-  $streakPill.textContent = `🔥 ${state.profile?.streak || 0}`;
+  $levelPill.textContent = cfg.code;
+  const st = state.profile?.streak || 0;
+  $streakPill.textContent = st > 0 ? `${st}连胜` : `${state.profile?.total_rounds || 0}题`;
 }
 
 // ---------------- Bottom Sheet Drawer (Never resets play state) ----------------
@@ -293,9 +301,9 @@ function getChartConfigForTab(prompt, tabId) {
   if (tabId === 'assets') {
     return {
       labels,
-      opts: { baseLine: 100, height: 204 },
+      opts: { baseLine: 100, height: 176 },
       series: [
-        { key: 'equity', name: '股票', color: '#0284c7', data: c.assets_rebased.equity },
+        { key: 'equity', name: '股票', color: '#2563eb', data: c.assets_rebased.equity },
         { key: 'bond_10y', name: '10Y债', color: '#7c3aed', data: c.assets_rebased.bond_10y },
         { key: 'commodity', name: '商品', color: '#d97706', data: c.assets_rebased.commodity },
         { key: 'fx_carry', name: 'Carry', color: '#059669', data: c.assets_rebased.fx_carry },
@@ -305,10 +313,10 @@ function getChartConfigForTab(prompt, tabId) {
   if (tabId === 'macro') {
     return {
       labels,
-      opts: { zeroLine: true, ySuffix: '%', height: 204 },
+      opts: { zeroLine: true, ySuffix: '%', height: 176 },
       series: [
         { key: 'cpi_yoy', name: 'CPI同比', color: '#dc2626', data: c.macro_lagged.cpi_yoy },
-        { key: 'indpro_yoy', name: '工业产出', color: '#16a34a', data: c.macro_lagged.indpro_yoy },
+        { key: 'indpro_yoy', name: '工业产出', color: '#15803d', data: c.macro_lagged.indpro_yoy },
         { key: 'unrate', name: '失业率', color: '#d97706', data: c.macro_lagged.unrate },
       ],
     };
@@ -316,11 +324,11 @@ function getChartConfigForTab(prompt, tabId) {
   if (tabId === 'rates') {
     return {
       labels,
-      opts: { zeroLine: true, height: 204 },
+      opts: { zeroLine: true, height: 176 },
       series: [
-        { key: 'tb3ms', name: '3M利率%', color: '#0284c7', data: c.rates_plumbing.tb3ms },
+        { key: 'tb3ms', name: '3M利率%', color: '#2563eb', data: c.rates_plumbing.tb3ms },
         { key: 'gs10', name: '10Y利率%', color: '#7c3aed', data: c.rates_plumbing.gs10 },
-        { key: 'curve_10y_3m', name: '曲线10-3M', color: '#16a34a', data: c.rates_plumbing.curve_10y_3m },
+        { key: 'curve_10y_3m', name: '曲线10-3M', color: '#15803d', data: c.rates_plumbing.curve_10y_3m },
         { key: 'baa_spread', name: 'Baa利差', color: '#d97706', data: c.rates_plumbing.baa_spread },
         { key: 'nfci', name: 'NFCI', color: '#dc2626', data: c.rates_plumbing.nfci },
       ],
@@ -328,9 +336,9 @@ function getChartConfigForTab(prompt, tabId) {
   }
   return {
     labels,
-    opts: { zeroLine: true, height: 204 },
+    opts: { zeroLine: true, height: 176 },
     series: [
-      { key: 'eq_vol_12m', name: '股波%', color: '#0284c7', data: c.style_vol.eq_vol_12m },
+      { key: 'eq_vol_12m', name: '股波%', color: '#2563eb', data: c.style_vol.eq_vol_12m },
       {
         key: 'eq_bond_corr',
         name: '股债相关×100',
@@ -379,33 +387,39 @@ function mountPromptChart() {
   };
 }
 
-// ---------------- Render Play View (Zero Spoiler) ----------------
-function renderPulseLightsHtml(lightsObj, subtitle = '决策时刻 T-0 体检（宏观滞后1M）') {
+// ---------------- Render Play View (Zero Spoiler, High Screen Efficiency) ----------------
+function renderPulseLightsHtml(lightsObj, epId, subtitle = 'T-0 盲态体检 · 宏观滞后1M') {
   const items = Object.keys(PULSE_TITLES)
     .map((k) => {
       const p = lightsObj?.[k];
       if (!p) return '';
       const lvlCls = `lvl-${p.level || 'ok'}`;
       const arrow = DIR_ARROW[p.dir] || '';
+      const numVal = extractCompactNumber(p.value_text);
       return `
-        <div class="pulse-item ${lvlCls}">
-          <div class="pulse-top">
-            <span class="pulse-key">${PULSE_TITLES[k]}</span>
-            <span class="pulse-tag ${lvlCls}">${arrow} ${esc(p.label)}</span>
+        <div class="metric-cell">
+          <div class="metric-top">
+            <span class="metric-name">${PULSE_TITLES[k]}</span>
+            <span class="status-dot ${lvlCls}"></span>
           </div>
-          <div class="pulse-val num">${esc(p.value_text)}</div>
+          <div class="metric-val num">${esc(numVal)}</div>
+          <div class="metric-status ${lvlCls}">${arrow} ${esc(p.label)}</div>
         </div>
       `;
     })
     .join('');
 
   return `
-    <section class="card">
-      <div class="card-title-row">
-        <h2 class="card-title">6灯市场语言速览</h2>
-        <span class="sub-text">${esc(subtitle)}</span>
+    <section class="card card-flush">
+      <div class="case-bar">
+        <div class="case-left">
+          <span class="case-id num">#${esc(epId.replace(/^ep_/i, ''))}</span>
+          <span class="case-dot">/</span>
+          <span>${esc(subtitle)}</span>
+        </div>
+        <button id="btn-metric-help" class="help-link" type="button">指标说明</button>
       </div>
-      <div class="pulse-grid">${items}</div>
+      <div class="metric-matrix">${items}</div>
     </section>
   `;
 }
@@ -514,7 +528,7 @@ function renderDecisionSectionHtml() {
                 .map((q) => `<button class="q-btn num" type="button" data-w-quick="${esc(sid)}" data-w-val="${q}">${q}%</button>`)
                 .join('')}
             </div>
-            ${level >= 4 ? `<button class="q-btn" type="button" data-info-sid="${esc(sid)}">📈 回测</button>` : ''}
+            ${level >= 4 ? `<button class="q-btn" type="button" data-info-sid="${esc(sid)}">看回测</button>` : ''}
           </div>
         </div>
       `;
@@ -566,14 +580,14 @@ function renderPlayView() {
       : ep.prompt.pulse_6_lights;
   const lightsSub =
     level >= 4 && state.stepStage > 0
-      ? `T+${state.stepStage * 6}M 最新体检（已推进 ${state.stepStage * 6} 个月）`
-      : '决策时刻 T-0 体检（宏观滞后1M）';
+      ? `T+${state.stepStage * 6}M 体检 · 已推进 ${state.stepStage * 6}M`
+      : '盲盒真假未知 · 宏观滞后1M';
 
   const stepHeader =
     level >= 4
       ? `
         <section class="card">
-          <div class="card-title-row">
+          <div class="card-head">
             <h2 class="card-title">L${level} 步进生存监控</h2>
             <span class="sub-text num">当前净值 <strong>${state.liveSurvival.nav.toFixed(1)}</strong></span>
           </div>
@@ -588,36 +602,26 @@ function renderPlayView() {
       : '';
 
   const tabsHtml = CHART_TABS.map(
-    (t) => `<button class="tab-btn ${state.chartTab === t.id ? 'active' : ''}" type="button" data-chart-tab="${t.id}">${t.label}</button>`
+    (t) => `<button class="chart-tab-btn ${state.chartTab === t.id ? 'active' : ''}" type="button" data-chart-tab="${t.id}">${t.label}</button>`
   ).join('');
 
   const cluesHtml = (ep.prompt.key_clues || []).map((c) => `<li>${esc(c)}</li>`).join('');
 
   $main.classList.remove('no-thumb');
   $main.innerHTML = `
-    <div class="case-strip">
-      <div>
-        <span class="case-id num">病例 #${esc(ep.id.toUpperCase())}</span>
-        <span class="blind-badge">盲盒 · 真/假未知</span>
-      </div>
-      <button id="btn-metric-help" class="icon-btn icon-btn-sm" type="button" aria-label="指标说明">?</button>
-    </div>
-
     ${stepHeader}
-    ${renderPulseLightsHtml(activeLights, lightsSub)}
+    ${renderPulseLightsHtml(activeLights, ep.id, lightsSub)}
 
-    <section class="card">
-      <div class="chart-tabs">${tabsHtml}</div>
-      <div id="prompt-chart-readout" class="chart-readout"></div>
-      <div class="canvas-wrap"><canvas id="prompt-chart-canvas"></canvas></div>
-      <div class="scrub-hint">← 左右滑动手指查任意月读数 · 点击上方图例开关曲线 →</div>
-    </section>
-
-    <section class="card">
-      <details class="clues-details" ${state.profile.settings.show_hints ? 'open' : ''}>
+    <section class="card card-flush">
+      <div class="chart-tab-bar">${tabsHtml}</div>
+      <div class="chart-body">
+        <div id="prompt-chart-readout" class="chart-readout"></div>
+        <div class="canvas-wrap"><canvas id="prompt-chart-canvas"></canvas></div>
+      </div>
+      <details class="clues-strip">
         <summary>
-          <span>盘面关键线索（决策前 24M 摘要）</span>
-          <span class="sub-text">点击展开/收起</span>
+          <span>盘面关键线索（${(ep.prompt.key_clues || []).length} 条摘要）</span>
+          <span class="sub-text">展开查看</span>
         </summary>
         <ul class="clues-list">${cluesHtml}</ul>
       </details>
@@ -656,8 +660,8 @@ function renderThumbBar() {
 
   if (state.phase === 'reveal') {
     $thumbBar.innerHTML = `
-      <button id="btn-copy-md" class="btn btn-secondary" type="button">📋 复制复盘</button>
-      <button id="btn-next-round" class="btn btn-primary" type="button">下一题 →</button>
+      <button id="btn-copy-md" class="btn btn-secondary" type="button">复制复盘</button>
+      <button id="btn-next-round" class="btn btn-primary" type="button">下一题</button>
     `;
     document.getElementById('btn-copy-md').onclick = handleCopyMarkdown;
     document.getElementById('btn-next-round').onclick = () => startNewRound(state.episode?.id);
@@ -665,22 +669,31 @@ function renderThumbBar() {
   }
 
   const level = state.spec.level;
+  const ready = canSubmitCurrentStep();
   let ctaLabel = '确认出牌并开奖';
-  if (level >= 4 && state.stepStage === 0) ctaLabel = '建仓并推进至 T+6M →';
-  else if (level >= 4 && state.stepStage === 1) ctaLabel = '调仓并推进至 T+12M →';
-  else if (level >= 4 && state.stepStage === 2) ctaLabel = '确认最终调仓并开奖';
+  if (!ready) {
+    if (level === 1) ctaLabel = '请选择 1 个策略';
+    else if (level === 2) ctaLabel = '请选 1 主攻 + 1 避雷';
+    else if (!state.regimeGuess && state.stepStage === 0) ctaLabel = '请先诊断体制并配权 100%';
+    else ctaLabel = '请将权重调整至 100%';
+  } else if (level >= 4 && state.stepStage === 0) {
+    ctaLabel = '建仓并推进至 T+6M';
+  } else if (level >= 4 && state.stepStage === 1) {
+    ctaLabel = '调仓并推进至 T+12M';
+  } else if (level >= 4 && state.stepStage === 2) {
+    ctaLabel = '确认最终调仓并开奖';
+  }
 
   $thumbBar.innerHTML = `
     <button id="btn-skip-round" class="btn btn-secondary" type="button">换题</button>
-    <button id="btn-submit-play" class="btn btn-primary" type="button" ${canSubmitCurrentStep() ? '' : 'disabled'}>${ctaLabel}</button>
+    <button id="btn-submit-play" class="btn btn-primary" type="button" ${ready ? '' : 'disabled'}>${ctaLabel}</button>
   `;
   document.getElementById('btn-skip-round').onclick = () => startNewRound(state.episode?.id);
   document.getElementById('btn-submit-play').onclick = handleSubmitOrAdvance;
 }
 
 function updateSubmitButtonState() {
-  const btn = document.getElementById('btn-submit-play');
-  if (btn) btn.disabled = !canSubmitCurrentStep();
+  renderThumbBar();
   const sumEl = document.getElementById('weight-sum-text');
   if (sumEl) {
     const s = getWeightSum();
@@ -825,8 +838,8 @@ async function handleSubmitOrAdvance() {
     if (hitEarlyFailure) {
       showToast(
         sim.failure_reason === 'margin_call'
-          ? `🚨 T+${sim.failure_month}M 触发强平去杠杆，提前结束！`
-          : `💸 T+${sim.failure_month}M 触发 LP 赎回清盘，提前结束！`
+          ? `T+${sim.failure_month}M 触发强平去杠杆，提前结束`
+          : `T+${sim.failure_month}M 触发 LP 赎回清盘，提前结束`
       );
       await finalizeRound({
         regime_guess: state.regimeGuess,
@@ -895,7 +908,7 @@ async function finalizeRound(submission) {
   updateTopBar();
 
   if (state.profile.unlocked_level > prevUnlocked) {
-    showToast(`🎉 晋级成功！已解锁 L${state.profile.unlocked_level}`);
+    showToast(`晋级成功：已解锁 L${state.profile.unlocked_level}`);
   }
 
   render();
@@ -915,13 +928,13 @@ function renderRevealView() {
     const msg =
       ev.survival?.events?.[0]?.message ||
       (ev.failure_reason === 'margin_call'
-        ? '🚨 触发强平去杠杆（Margin Call），总分上限封顶 35 分。'
-        : '💸 触发 LP 集中赎回清盘（Redemption Freeze），总分上限封顶 35 分。');
+        ? '触发强平去杠杆（Margin Call），总分上限封顶 35 分。'
+        : '触发 LP 集中赎回清盘（Redemption Freeze），总分上限封顶 35 分。');
     alerts.push(`<div class="alert-box">${esc(msg)}</div>`);
   }
   if (ev.overfit_trap_triggered) {
     alerts.push(
-      `<div class="alert-box">⚠️ <strong>过拟合踩坑警示</strong>：你给高换手过拟合陷阱卡分配了超过 15% 权重（已扣除 15 分纪律分）。高夏普样本内回测遇到实盘滑点与体制微调即刻崩塌。</div>`
+      `<div class="alert-box"><strong>过拟合踩坑警示</strong>：你给高换手过拟合陷阱卡分配了超过 15% 权重（已扣除 15 分纪律分）。高夏普样本内回测遇到实盘滑点与体制微调即刻崩塌。</div>`
     );
   }
 
@@ -947,7 +960,7 @@ function renderRevealView() {
   $main.classList.remove('no-thumb');
   $main.innerHTML = `
     <section class="reveal-banner ${isReal ? 'is-real' : 'is-synth'}">
-      <div class="sub-text">${isReal ? '🏛️ 真实历史病例' : '🧪 参数化合成场景'} · ${esc(domRegime.name)}</div>
+      <div class="sub-text">${isReal ? '真实历史病例' : '参数化合成场景'} · ${esc(domRegime.name)}</div>
       <h2 style="margin:4px 0 2px;font-size:16px">${esc(reveal.event_title)}</h2>
       ${isReal && reveal.true_period ? `<div class="sub-text num">${esc(reveal.true_period)}</div>` : ''}
       <div class="score-row">
@@ -965,7 +978,7 @@ function renderRevealView() {
     ${
       ev.survival
         ? `<section class="card">
-            <div class="card-title-row">
+            <div class="card-head">
               <h2 class="card-title">18M 生存防线终态</h2>
               <span class="sub-text num">换手成本 -${(ev.survival.total_tx_cost * 100).toFixed(2)}%</span>
             </div>
@@ -975,7 +988,7 @@ function renderRevealView() {
     }
 
     <section class="card">
-      <div class="card-title-row">
+      <div class="card-head">
         <h2 class="card-title">未来 ${state.spec.horizon_months}M 净值赛跑图</h2>
         <span class="sub-text">起点 = 100</span>
       </div>
@@ -1065,7 +1078,7 @@ async function handleCopyMarkdown() {
   );
   try {
     await navigator.clipboard.writeText(md);
-    showToast('📋 已复制 Markdown 复盘包');
+    showToast('已复制 Markdown 复盘包');
   } catch {
     openSheet('Markdown 复盘摘要（长按全选复制）', `<pre style="white-space:pre-wrap;font-size:12px;margin:0">${esc(md)}</pre>`);
   }
@@ -1100,7 +1113,7 @@ function renderCodexView() {
         .map(
           (s) => `
           <div class="mech-block" data-codex-sid="${esc(s.id)}" style="cursor:pointer">
-            <div class="card-title-row" style="margin-bottom:4px">
+            <div class="card-head" style="margin-bottom:4px">
               <strong>${esc(s.name)}</strong>
               <span class="sub-text num">L${s.unlock_level} · ${Number(s.implied_leverage).toFixed(1)}x</span>
             </div>
@@ -1158,7 +1171,7 @@ function renderProfileView() {
 
   $main.innerHTML = `
     <section class="card">
-      <div class="card-title-row">
+      <div class="card-head">
         <h2 class="card-title">能力雷达（6 大体制）</h2>
         <span class="sub-text num">已刷 ${p.total_rounds} 题 · 连胜 ${p.streak}</span>
       </div>
@@ -1166,7 +1179,7 @@ function renderProfileView() {
     </section>
 
     <section class="card">
-      <div class="card-title-row">
+      <div class="card-head">
         <h2 class="card-title">等级切换（当前已解锁 L${p.unlocked_level}）</h2>
         <span class="sub-text">支持复习或高阶试玩</span>
       </div>
@@ -1189,9 +1202,9 @@ function renderProfileView() {
         <button id="btn-toggle-color" class="btn btn-secondary" type="button">
           涨跌配色：${p.settings.color_scheme === 'cn' ? '红涨绿跌（A股习惯）' : '绿涨红跌（国际金融）'}
         </button>
-        <button id="btn-export-json" class="btn btn-secondary" type="button">📤 导出进度 JSON 备份</button>
+        <button id="btn-export-json" class="btn btn-secondary" type="button">导出进度 JSON 备份</button>
         <label class="btn btn-secondary" style="cursor:pointer">
-          📥 导入进度 JSON
+          导入进度 JSON
           <input id="input-import-json" type="file" accept="application/json,.json" style="display:none" />
         </label>
         <button id="btn-reset-profile" class="btn btn-danger" type="button">重置全部刷题记录</button>
@@ -1271,7 +1284,7 @@ function renderProfileView() {
 }
 
 function updateNavButtons() {
-  document.querySelectorAll('.nav-btn').forEach((btn) => {
+  document.querySelectorAll('.top-nav-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.getAttribute('data-tab') === state.activeTab);
   });
 }
@@ -1303,7 +1316,7 @@ async function bootstrap() {
   updateTopBar();
 
   // Global navigation events
-  document.querySelectorAll('.nav-btn').forEach((btn) => {
+  document.querySelectorAll('.top-nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.activeTab = btn.getAttribute('data-tab');
       render();
