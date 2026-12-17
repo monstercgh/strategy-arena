@@ -12,8 +12,10 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 
-from metadata import REGIME_IDS, REGIMES_META
-from strategies import build_episode_from_panel
+from metadata import REGIME_IDS, REGIMES_META, STRATEGIES_META
+from strategies import build_episode_from_panel, classify_t0_observable_regime
+
+STRAT_CN_MAP = {s["id"]: s["short_name"] for s in STRATEGIES_META}
 
 ROOT = Path(__file__).resolve().parent.parent
 PROC_DIR = ROOT / "data" / "processed"
@@ -269,8 +271,11 @@ def build_synthetic_decode(target_regime: str, syn_params: Dict, strat_summary: 
         key=lambda x: x[1],
         reverse=True,
     )
-    top_str = f"{ranked[0][0]} ({ranked[0][2]*100:+.1f}%) 与 {ranked[1][0]} ({ranked[1][2]*100:+.1f}%)"
-    bot_str = f"{ranked[-1][0]} ({ranked[-1][2]*100:+.1f}%)"
+    top0 = STRAT_CN_MAP.get(ranked[0][0], ranked[0][0])
+    top1 = STRAT_CN_MAP.get(ranked[1][0], ranked[1][0])
+    bot0 = STRAT_CN_MAP.get(ranked[-1][0], ranked[-1][0])
+    top_str = f"{top0} ({ranked[0][2]*100:+.1f}%) 与 {top1} ({ranked[1][2]*100:+.1f}%)"
+    bot_str = f"{bot0} ({ranked[-1][2]*100:+.1f}%)"
     start_cn = REGIME_NAME_MAP[syn_params["start_regime"]]
     target_cn = REGIME_NAME_MAP[target_regime]
     if syn_params["is_transition"]:
@@ -308,8 +313,15 @@ def main() -> int:
             start_cn = REGIME_NAME_MAP[syn_params["start_regime"]]
             target_cn = REGIME_NAME_MAP[regime]
             title = f"合成推演：{start_cn} → {target_cn}" if is_trans else f"合成推演：{target_cn}体制压力测试"
-            diff_tags = [1, 2, 3, 4, 5] if not is_trans else [2, 3, 4, 5]
+            t0_obs_regime = classify_t0_observable_regime(panel, 35)
             sec = [syn_params["future_regime_path"][1]] if len(syn_params["future_regime_path"]) > 1 else []
+            is_surprise = (t0_obs_regime != regime) and (t0_obs_regime not in sec)
+            if not is_trans and t0_obs_regime == regime:
+                diff_tags = [1, 2, 3, 4, 5]
+            elif not is_surprise:
+                diff_tags = [2, 3, 4, 5]
+            else:
+                diff_tags = [3, 4, 5]
 
             reveal_obj = {
                 "source": "synthetic",
@@ -317,6 +329,8 @@ def main() -> int:
                 "event_title": title,
                 "dominant_regime": regime,
                 "secondary_regimes": sec,
+                "t0_observable_regime": t0_obs_regime,
+                "is_surprise_shift": is_surprise,
                 "synthetic_params": syn_params,
                 "mechanism_decode": [],
             }

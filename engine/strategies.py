@@ -221,20 +221,30 @@ def compute_all_strategies(
     return res
 
 
-def _rebased_curve(rets: List[float]) -> List[float]:
-    """给定 24 个月度回报，生成 T-23=100 起始的 24 点净值序列（首点=100.0）。"""
-    curve = [100.0]
-    val = 100.0
-    for r in rets[1:]:
+def _rebased_curve(rets: List[float], start_val: float = 100.0, skip_first: bool = True) -> List[float]:
+    """生成复利净值序列。skip_first=True 时首点等于 start_val（用于 24M 观测窗 T-23=100）；
+    skip_first=False 时对每个月逐月复利（用于 T+1..T+12 无缝续画）。"""
+    if skip_first:
+        curve = [round(float(start_val), 2)]
+        val = float(start_val)
+        for r in rets[1:]:
+            val *= 1.0 + r
+            curve.append(round(val, 2))
+        return curve
+    curve = []
+    val = float(start_val)
+    for r in rets:
         val *= 1.0 + r
         curve.append(round(val, 2))
     return curve
 
 
-def _pulse_lights_at(panel: Dict[str, List], idx: int) -> Dict[str, Dict]:
-    """严格仅用 <= idx 数据生成手机顶部 6 灯市场语言体检条。"""
+def classify_t0_observable_regime(panel: Dict[str, List], idx: int) -> str:
+    """严格仅用 <= idx 的可观测市场语言（滞后宏观+同步利率/利差/相关性）归类 T0 表观体制。"""
     r_eq = np.asarray(panel["r_eq"], dtype=float)
     r_bond = np.asarray(panel["r_bond"], dtype=float)
+    r_comm = np.asarray(panel["r_comm"], dtype=float)
+    s12 = max(0, idx - 11)
 
     ind_now = float(panel["obs_indpro_yoy"][idx])
     ind_prev = float(panel["obs_indpro_yoy"][max(0, idx - 6)])
@@ -242,67 +252,90 @@ def _pulse_lights_at(panel: Dict[str, List], idx: int) -> Dict[str, Dict]:
     cpi_prev = float(panel["obs_cpi_yoy"][max(0, idx - 6)])
     curve_now = float(panel["curve_10y_3m"][idx])
     baa_now = float(panel["baa_spread"][idx])
-    baa_prev = float(panel["baa_spread"][max(0, idx - 6)])
     nfci_now = float(panel["nfci"][idx])
     corr_now = _rolling_corr(r_eq, r_bond, idx, 12)
 
-    # 1. Growth
-    if ind_now < -0.5 or (ind_now - ind_prev) < -2.5:
-        g_label, g_dir, g_lvl = ("走弱", "down", "danger" if ind_now < -1.5 else "warn")
-    elif ind_now > 3.0 and ind_now >= ind_prev - 0.5:
-        g_label, g_dir, g_lvl = ("强劲", "up", "ok")
-    else:
-        g_label, g_dir, g_lvl = ("温和", "flat", "ok")
+    eq_12m = _cum_ret(r_eq, s12, idx)
+    bd_12m = _cum_ret(r_bond, s12, idx)
+    cm_12m = _cum_ret(r_comm, s12, idx)
 
-    # 2. Inflation
-    if cpi_now >= 4.5 or (cpi_now >= 3.2 and cpi_now - cpi_prev > 1.0):
-        i_label, i_dir, i_lvl = ("高企", "up", "danger")
-    elif cpi_now - cpi_prev > 0.8:
-        i_label, i_dir, i_lvl = ("抬头", "up", "warn")
-    elif cpi_now < 1.5:
-        i_label, i_dir, i_lvl = ("低迷", "down", "warn")
-    else:
-        i_label, i_dir, i_lvl = ("受控", "flat", "ok")
+    scores = {
+        "liquidity_crunch": (
+            (2.8 if nfci_now >= 0.70 else (1.2 if nfci_now >= 0.35 else 0.0))
+            + (1.4 if baa_now >= 2.8 else (0.6 if baa_now >= 2.4 else 0.0))
+            + (0.9 if eq_12m < -0.08 else 0.0)
+            + (0.5 if curve_now < 0.0 else 0.0)
+        ),
+        "stagflation": (
+            (2.3 if cpi_now >= 4.5 else (1.1 if (cpi_now >= 3.4 and cpi_now - cpi_prev > 0.8) else 0.0))
+            + (1.5 if corr_now >= 0.25 else (0.6 if corr_now >= 0.05 else 0.0))
+            + (1.0 if (eq_12m < 0.04 and bd_12m < 0.0) else 0.0)
+            + (0.8 if (curve_now < 0.0 or cm_12m > 0.08) else 0.0)
+        ),
+        "deflation_bust": (
+            (2.1 if ind_now < -0.8 else (1.0 if (ind_now < 0.5 and ind_now - ind_prev < -2.0) else 0.0))
+            + (1.4 if baa_now >= 2.6 else 0.0)
+            + (1.3 if corr_now <= -0.20 else 0.0)
+            + (1.0 if (eq_12m < -0.04 and bd_12m > 0.03) else 0.0)
+            + (0.6 if cpi_now < 2.2 else 0.0)
+        ),
+        "reflation": (
+            (1.9 if (ind_now > 2.5 and cpi_now >= 2.6 and cpi_now < 5.0) else 0.0)
+            + (1.5 if (eq_12m > 0.08 and cm_12m > 0.08) else 0.0)
+            + (0.9 if (bd_12m < 0.02 and curve_now >= 0.4) else 0.0)
+            + (0.5 if nfci_now < 0.1 else 0.0)
+        ),
+        "goldilocks": (
+            (1.9 if (cpi_now < 3.5 and cpi_now >= 1.2 and nfci_now < 0.05 and baa_now < 2.3) else 0.0)
+            + (1.5 if (eq_12m > 0.09 and bd_12m >= -0.01) else 0.0)
+            + (0.9 if (ind_now >= 1.2 and curve_now >= 0.2) else 0.0)
+            + (0.7 if corr_now <= 0.0 else 0.0)
+        ),
+        "choppy_range": (
+            (2.4 if (abs(eq_12m) < 0.09 and abs(bd_12m) < 0.06 and nfci_now < 0.45 and cpi_now < 4.2) else 0.4)
+            + (1.0 if (abs(ind_now) < 2.5 and abs(corr_now) < 0.25 and baa_now < 2.7) else 0.0)
+        ),
+    }
+    ordered = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
+    return ordered[0][0]
 
-    # 3. Yield Curve
-    if curve_now < 0.0:
-        c_label, c_dir, c_lvl = ("倒挂", "down", "danger")
-    elif curve_now < 0.6:
-        c_label, c_dir, c_lvl = ("平坦", "flat", "warn")
-    else:
-        c_label, c_dir, c_lvl = ("正斜", "up", "ok")
 
-    # 4. Credit Spread
-    if baa_now >= 2.8 or (baa_now - baa_prev >= 0.6):
-        cr_label, cr_dir, cr_lvl = ("飙宽", "up", "danger")
-    elif baa_now >= 2.2 or (baa_now - baa_prev >= 0.25):
-        cr_label, cr_dir, cr_lvl = ("走宽", "up", "warn")
-    else:
-        cr_label, cr_dir, cr_lvl = ("紧致", "flat", "ok")
-
-    # 5. Funding / NFCI
-    if nfci_now >= 0.7:
-        f_label, f_dir, f_lvl = ("紧绷", "up", "danger")
-    elif nfci_now >= 0.0:
-        f_label, f_dir, f_lvl = ("偏紧", "up", "warn")
-    else:
-        f_label, f_dir, f_lvl = ("宽松", "down", "ok")
-
-    # 6. Eq-Bond Corr
-    if corr_now >= 0.30:
-        co_label, co_dir, co_lvl = ("同涨同跌", "up", "danger")
-    elif corr_now >= 0.05:
-        co_label, co_dir, co_lvl = ("弱正相关", "up", "warn")
-    else:
-        co_label, co_dir, co_lvl = ("负相关缓冲", "down", "ok")
-
+def _pulse_lights_at(panel: Dict[str, List], idx: int) -> Dict[str, Dict]:
+    """Colors describe the current level only. Arrows use the same precision as charts."""
+    if idx < 6:
+        raise ValueError("Six months of history required")
+    def light(key, title, bands, words=("下降", "上升"), unit="pp", lag=False):
+        def value(i):
+            if key == "corr":
+                return round(_rolling_corr(np.asarray(panel["r_eq"], dtype=float),
+                                           np.asarray(panel["r_bond"], dtype=float), i, 12), 3)
+            return round(float(panel[key][i]), 2)
+        now, prev = value(idx), value(idx - 6)
+        label, level = next((label, level) for lower, label, level in bands if now >= lower)
+        delta = round(now - prev, 3)
+        direction = "up" if delta > 0 else "down" if delta < 0 else "flat"
+        change = words[1] if delta > 0 else words[0] if delta < 0 else "持平"
+        digits = 3 if key == "corr" else 2
+        suffix = "%" if unit in ("bp", "pp") else ""
+        fmt = f"{delta * 100:+.0f}bp" if unit == "bp" else f"{delta:+.{digits}f}{unit}"
+        return dict(label=label, dir=direction, level=level, change=change, delta_6m=delta,
+                    delta_text=fmt, value=now, previous=prev,
+                    value_text=f"{title} {now:+.{digits}f}{suffix}" + (" (滞后1M)" if lag else ""))
+    low = -float("inf")
     return {
-        "growth": {"label": g_label, "dir": g_dir, "level": g_lvl, "value_text": f"工业产出 YoY {ind_now:+.1f}% (滞后1M)"},
-        "inflation": {"label": i_label, "dir": i_dir, "level": i_lvl, "value_text": f"CPI YoY {cpi_now:+.1f}% (滞后1M)"},
-        "curve": {"label": c_label, "dir": c_dir, "level": c_lvl, "value_text": f"10Y-3M {curve_now:+.2f}%"},
-        "credit": {"label": cr_label, "dir": cr_dir, "level": cr_lvl, "value_text": f"Baa利差 {baa_now:.2f}%"},
-        "funding": {"label": f_label, "dir": f_dir, "level": f_lvl, "value_text": f"NFCI {nfci_now:+.2f}"},
-        "eq_bond_corr": {"label": co_label, "dir": co_dir, "level": co_lvl, "value_text": f"12M相关 {corr_now:+.2f}"},
+        "growth": light("obs_indpro_yoy", "工业产出 YoY",
+                        [(2,"扩张","ok"), (0,"低增长","warn"), (low,"收缩","danger")], lag=True),
+        "inflation": light("obs_cpi_yoy", "CPI YoY",
+                           [(4.5,"高位","danger"), (3.2,"偏高","warn"), (1.5,"温和","ok"), (low,"低位","warn")], lag=True),
+        "curve": light("curve_10y_3m", "10Y-3M",
+                       [(0.6,"正斜","ok"), (0,"平坦","warn"), (low,"倒挂","danger")], ("变平","变陡"), "bp"),
+        "credit": light("baa_spread", "Baa利差",
+                        [(2.8,"高位","danger"), (2.2,"偏高","warn"), (low,"较低","ok")], ("收窄","走宽"), "bp"),
+        "funding": light("nfci", "NFCI",
+                         [(0.7,"紧绷","danger"), (0,"偏紧","warn"), (low,"宽松","ok")], ("放松","收紧"), ""),
+        "eq_bond_corr": light("corr", "12M相关",
+                              [(0.3,"正相关","danger"), (0.05,"弱正相关","warn"),
+                               (-0.05,"近零","warn"), (low,"负相关","ok")], unit=""),
     }
 
 
@@ -421,6 +454,53 @@ def build_episode_from_panel(
             },
         }
 
+    # 观测窗口基础净值（供 T+1..T+12 无缝续画）
+    obs_eq_curve = _rebased_curve(panel["r_eq"][obs_sl])
+    obs_bd_curve = _rebased_curve(panel["r_bond"][obs_sl])
+    obs_cm_curve = _rebased_curve(panel["r_comm"][obs_sl])
+    obs_fx_curve = _rebased_curve(panel["r_fx_carry_raw"][obs_sl])
+
+    # 未来 12M 图表续画数据（仅存放在 future_engine 内，严格隔离 prompt 防前视）
+    fut12_sl = slice(decision_idx + 1, decision_idx + 13)
+    fut_eq_vol_12m = []
+    fut_eq_bond_corr = []
+    fut_val_12m = []
+    fut_mom_12m = []
+    for i in range(decision_idx + 1, decision_idx + 13):
+        fut_eq_vol_12m.append(round(_rolling_ann_vol(r_eq, i, 12, 0.03) * 100.0, 2))
+        fut_eq_bond_corr.append(round(_rolling_corr(r_eq, r_bond, i, 12), 3))
+        s12 = max(0, i - 11)
+        fut_val_12m.append(round(_cum_ret(hml, s12, i) * 100.0, 2))
+        fut_mom_12m.append(round(_cum_ret(mom, s12, i) * 100.0, 2))
+
+    charts_future = {
+        "timeline_labels": [f"T+{k}" for k in range(1, 13)],
+        "assets_rebased": {
+            "equity": _rebased_curve(panel["r_eq"][fut12_sl], obs_eq_curve[-1], skip_first=False),
+            "bond_10y": _rebased_curve(panel["r_bond"][fut12_sl], obs_bd_curve[-1], skip_first=False),
+            "commodity": _rebased_curve(panel["r_comm"][fut12_sl], obs_cm_curve[-1], skip_first=False),
+            "fx_carry": _rebased_curve(panel["r_fx_carry_raw"][fut12_sl], obs_fx_curve[-1], skip_first=False),
+        },
+        "macro_lagged": {
+            "cpi_yoy": [round(float(x), 2) for x in panel["obs_cpi_yoy"][fut12_sl]],
+            "indpro_yoy": [round(float(x), 2) for x in panel["obs_indpro_yoy"][fut12_sl]],
+            "unrate": [round(float(x), 2) for x in panel["obs_unrate"][fut12_sl]],
+        },
+        "rates_plumbing": {
+            "tb3ms": [round(float(x), 2) for x in panel["tb3ms"][fut12_sl]],
+            "gs10": [round(float(x), 2) for x in panel["gs10"][fut12_sl]],
+            "curve_10y_3m": [round(float(x), 2) for x in panel["curve_10y_3m"][fut12_sl]],
+            "baa_spread": [round(float(x), 2) for x in panel["baa_spread"][fut12_sl]],
+            "nfci": [round(float(x), 2) for x in panel["nfci"][fut12_sl]],
+        },
+        "style_vol": {
+            "eq_vol_12m": fut_eq_vol_12m,
+            "eq_bond_corr": fut_eq_bond_corr,
+            "value_12m": fut_val_12m,
+            "mom_12m": fut_mom_12m,
+        },
+    }
+
     return {
         "id": episode_id,
         "difficulty_tags": difficulty_tags,
@@ -432,10 +512,10 @@ def build_episode_from_panel(
             "pulse_6_lights": _pulse_lights_at(panel, decision_idx),
             "charts": {
                 "assets_rebased": {
-                    "equity": _rebased_curve(panel["r_eq"][obs_sl]),
-                    "bond_10y": _rebased_curve(panel["r_bond"][obs_sl]),
-                    "commodity": _rebased_curve(panel["r_comm"][obs_sl]),
-                    "fx_carry": _rebased_curve(panel["r_fx_carry_raw"][obs_sl]),
+                    "equity": obs_eq_curve,
+                    "bond_10y": obs_bd_curve,
+                    "commodity": obs_cm_curve,
+                    "fx_carry": obs_fx_curve,
                 },
                 "macro_lagged": {
                     "cpi_yoy": [round(float(x), 2) for x in panel["obs_cpi_yoy"][obs_sl]],
@@ -463,6 +543,7 @@ def build_episode_from_panel(
             "timeline_labels": [f"T+{k}" for k in range(1, future_months + 1)],
             "nfci_path": [round(float(x), 3) for x in panel["nfci"][fut_sl]],
             "step_snapshots": step_snapshots,
+            "charts_future": charts_future,
             "strategy_monthly_returns": fut_strat_rets,
             "strategy_summary_12m": strat_summary_12m,
         },

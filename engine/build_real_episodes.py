@@ -10,7 +10,10 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 
-from strategies import build_episode_from_panel
+from metadata import STRATEGIES_META
+from strategies import build_episode_from_panel, classify_t0_observable_regime
+
+STRAT_CN_MAP: Dict[str, str] = {s["id"]: s["short_name"] for s in STRATEGIES_META}
 
 ROOT = Path(__file__).resolve().parent.parent
 PROC_DIR = ROOT / "data" / "processed"
@@ -54,7 +57,8 @@ HISTORICAL_ANCHORS: Dict[str, Dict] = {
         "event_title": "1987 黑色星期一前夜与利率飙升冲击",
         "dominant_regime": "liquidity_crunch",
         "secondary_regimes": ["choppy_range"],
-        "difficulty_tags": [2, 3, 4, 5],
+        "difficulty_tags": [3, 4, 5],
+        "is_surprise_shift": True,
         "mechanism_decode": [
             "核心市场语言：美债收益率急剧攀升与股市估值极度背离，风险资产脆弱性急剧累积。",
             "为何防御质量与现金干粉抗跌：闪崩发生时跨资产流动性瞬间蒸发，无杠杆现金与防御因子免于强平。",
@@ -65,7 +69,8 @@ HISTORICAL_ANCHORS: Dict[str, Dict] = {
         "event_title": "1994 格林斯潘意外加息与债市大屠杀",
         "dominant_regime": "stagflation",
         "secondary_regimes": ["choppy_range"],
-        "difficulty_tags": [1, 2, 3, 4, 5],
+        "difficulty_tags": [3, 4, 5],
+        "is_surprise_shift": True,
         "mechanism_decode": [
             "核心市场语言：经济过热苗头下央行突然连续加息，长端美债收益率年内飙升超 200bps，股债同步承压。",
             "为何杠杆债券配置(全天候)与 60/40 难受：债市暴跌直接打击风险平价的核心压舱石。",
@@ -76,7 +81,8 @@ HISTORICAL_ANCHORS: Dict[str, Dict] = {
         "event_title": "1998 亚洲危机余波与 LTCM 融资挤兑",
         "dominant_regime": "liquidity_crunch",
         "secondary_regimes": ["deflation_bust"],
-        "difficulty_tags": [1, 2, 3, 4, 5],
+        "difficulty_tags": [3, 4, 5],
+        "is_surprise_shift": True,
         "mechanism_decode": [
             "核心市场语言：新兴市场动荡蔓延至核心美元融资市场，信用利差跳涨、避险资金疯狂涌入美债。",
             "为何 FX Carry 与统计套利/低Beta惨烈回撤：高杠杆套利盘遭遇保证金追缴引发踩踏平仓（日元暴涨）。",
@@ -87,7 +93,7 @@ HISTORICAL_ANCHORS: Dict[str, Dict] = {
         "event_title": "2000 科网泡沫破裂与价值风格史诗级逆袭",
         "dominant_regime": "deflation_bust",
         "secondary_regimes": ["stagflation"],
-        "difficulty_tags": [1, 2, 3, 4, 5],
+        "difficulty_tags": [2, 3, 4, 5],
         "mechanism_decode": [
             "核心市场语言：政策利率高位、曲线倒挂、成长股估值极度泡沫化且盈利质量分化达到顶峰。",
             "为何价值(HML)、质量(RMW)与趋势策略大胜：成长泡沫出清时价值因子迎来数年级别暴涨，美债在衰退中大涨对冲。",
@@ -153,7 +159,8 @@ HISTORICAL_ANCHORS: Dict[str, Dict] = {
         "event_title": "2018 Q4 缩表紧缩与流动性急冻",
         "dominant_regime": "liquidity_crunch",
         "secondary_regimes": ["choppy_range"],
-        "difficulty_tags": [2, 3, 4, 5],
+        "difficulty_tags": [3, 4, 5],
+        "is_surprise_shift": True,
         "mechanism_decode": [
             "核心市场语言：美联储持续加息叠加缩表，收益率曲线趋平、NFCI 从低位快速上冲、几乎所有资产同步转跌。",
             "为何现金短债与质量防御抗跌：短端利率已抬升至 2%+，避险等待央行转向。",
@@ -164,7 +171,8 @@ HISTORICAL_ANCHORS: Dict[str, Dict] = {
         "event_title": "2020.03 美元荒 Dash for Cash 与史诗级放水",
         "dominant_regime": "liquidity_crunch",
         "secondary_regimes": ["reflation"],
-        "difficulty_tags": [1, 2, 3, 4, 5],
+        "difficulty_tags": [4, 5],
+        "is_surprise_shift": True,
         "mechanism_decode": [
             "核心市场语言：外生冲击瞬间引爆全球美元流动性挤兑，NFCI 飙升，连美债与黄金一度被同步抛售换现金。",
             "为何低Beta(BAB)、Carry 与杠杆全天候瞬间遭遇强平压力：高杠杆在波动率爆表时触发保证金红线。",
@@ -186,7 +194,8 @@ HISTORICAL_ANCHORS: Dict[str, Dict] = {
         "event_title": "2024 日元加息与全球 Carry 踩踏",
         "dominant_regime": "choppy_range",
         "secondary_regimes": ["liquidity_crunch"],
-        "difficulty_tags": [2, 3, 4, 5],
+        "difficulty_tags": [3, 4, 5],
+        "is_surprise_shift": True,
         "mechanism_decode": [
             "核心市场语言：美日政策利差见顶收窄叠加前期拥挤度极高，日元突然暴力升值引爆套息平仓链条。",
             "为何 FX Carry 遭遇剧烈短期回撤：典型负凸性策略在政策预期反转时的电梯式下跌。",
@@ -236,8 +245,11 @@ def default_decode_for_regime(regime: str, strat_summary: Dict[str, Dict]) -> Li
         key=lambda x: x[1],
         reverse=True,
     )
-    top_str = f"{ranked[0][0]} ({ranked[0][2]*100:+.1f}%) 与 {ranked[1][0]} ({ranked[1][2]*100:+.1f}%)"
-    bot_str = f"{ranked[-1][0]} ({ranked[-1][2]*100:+.1f}%)"
+    top0 = STRAT_CN_MAP.get(ranked[0][0], ranked[0][0])
+    top1 = STRAT_CN_MAP.get(ranked[1][0], ranked[1][0])
+    bot0 = STRAT_CN_MAP.get(ranked[-1][0], ranked[-1][0])
+    top_str = f"{top0} ({ranked[0][2]*100:+.1f}%) 与 {top1} ({ranked[1][2]*100:+.1f}%)"
+    bot_str = f"{bot0} ({ranked[-1][2]*100:+.1f}%)"
     regime_notes = {
         "goldilocks": "低通胀温和扩张区间：融资条件宽松、股债负相关稳健，配置型 Beta 与顺风因子占优，持现金踏空成本高。",
         "reflation": "再通胀扩张区间：增长与商品同步走强，顺周期价值与跨资产趋势占优，长端债券承压。",
@@ -289,6 +301,8 @@ def main() -> int:
         end_ym = months[idx + 18]
         true_period = f"{start_ym} ~ {end_ym} (决策点: {dec_ym})"
 
+        t0_obs_regime = classify_t0_observable_regime(panel, idx)
+
         if dec_ym in HISTORICAL_ANCHORS:
             meta = HISTORICAL_ANCHORS[dec_ym]
             dom_regime = meta["dominant_regime"]
@@ -296,10 +310,24 @@ def main() -> int:
             diff_tags = meta["difficulty_tags"]
             event_title = meta["event_title"]
             decode = meta["mechanism_decode"]
+            is_surprise = bool(
+                meta.get(
+                    "is_surprise_shift",
+                    t0_obs_regime != dom_regime and t0_obs_regime not in sec_regimes,
+                )
+            )
         else:
             dom_regime, sec_regimes = classify_future_regime(panel, idx)
-            # 非锚点按体制清晰度分配难度标签
-            diff_tags = [1, 2, 3, 4, 5] if dom_regime in ("goldilocks", "stagflation", "deflation_bust", "liquidity_crunch") else [2, 3, 4, 5]
+            is_surprise = (t0_obs_regime != dom_regime) and (t0_obs_regime not in sec_regimes)
+            # 严格按 T0 信号与未来体制的一致度分配难度标签，清洗 L1/L2 题池，剔除无征兆黑天鹅
+            if t0_obs_regime == dom_regime:
+                diff_tags = [1, 2, 3, 4, 5]
+            elif not is_surprise:
+                diff_tags = [2, 3, 4, 5]
+            elif dom_regime in ("liquidity_crunch", "deflation_bust", "stagflation") and t0_obs_regime in ("goldilocks", "reflation", "choppy_range"):
+                diff_tags = [4, 5]
+            else:
+                diff_tags = [3, 4, 5]
             event_title = f"历史切片 · {dec_ym[:4]} 年周期演进"
             decode = []  # 构建后再补全带实际收益的解码
 
@@ -309,6 +337,8 @@ def main() -> int:
             "event_title": event_title,
             "dominant_regime": dom_regime,
             "secondary_regimes": sec_regimes,
+            "t0_observable_regime": t0_obs_regime,
+            "is_surprise_shift": is_surprise,
             "synthetic_params": None,
             "mechanism_decode": decode,
         }

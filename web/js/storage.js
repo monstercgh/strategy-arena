@@ -27,6 +27,17 @@ function mergeWithDefault(raw) {
       ...def.strategy_mastery,
       ...(raw.strategy_mastery || {}),
     },
+    camp: {
+      ...def.camp,
+      ...(raw.camp || {}),
+      completed_lessons: Array.isArray(raw.camp?.completed_lessons)
+        ? raw.camp.completed_lessons
+        : [],
+      lesson_scores: {
+        ...(def.camp?.lesson_scores || {}),
+        ...(raw.camp?.lesson_scores || {}),
+      },
+    },
     history: Array.isArray(raw.history) ? raw.history : [],
   };
 }

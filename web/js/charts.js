@@ -75,6 +75,8 @@ export function renderMultiLineChart(canvas, seriesList, labels, opts = {}) {
   const ySuffix = opts.ySuffix || '';
   const showZeroLine = Boolean(opts.zeroLine);
   const baseLine = Number.isFinite(opts.baseLine) ? opts.baseLine : null;
+  const dividerIndex = Number.isInteger(opts.dividerIndex) ? opts.dividerIndex : null;
+  const dividerLabel = opts.dividerLabel || 'T0 建仓';
   const onScrub = typeof opts.onScrub === 'function' ? opts.onScrub : null;
   const hiddenSet = new Set(opts.hiddenKeys || []);
 
@@ -226,6 +228,33 @@ export function renderMultiLineChart(canvas, seriesList, labels, opts = {}) {
     };
     if (showZeroLine) drawRef(0);
     if (baseLine !== null) drawRef(baseLine);
+
+    // Optional live-playback divider (for L4/L5 T+6M / T+12M chart continuation)
+    if (dividerIndex !== null && dividerIndex > 0 && dividerIndex < n - 1) {
+      const dx = xOf(dividerIndex);
+      const isDark =
+        typeof document !== 'undefined' &&
+        document.documentElement.getAttribute('data-theme') === 'dark';
+      ctx.save();
+      ctx.fillStyle = isDark ? 'rgba(96, 165, 250, 0.07)' : 'rgba(37, 99, 235, 0.045)';
+      ctx.fillRect(dx, padTop, widthCss - padRight - dx, plotH);
+
+      ctx.strokeStyle = isDark ? 'rgba(96, 165, 250, 0.65)' : 'rgba(37, 99, 235, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(dx, padTop);
+      ctx.lineTo(dx, heightCss - padBottom);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = isDark ? '#93c5fd' : '#1d4ed8';
+      ctx.textAlign = dx > widthCss - 72 ? 'right' : 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(dividerLabel, dx > widthCss - 72 ? dx - 4 : dx + 4, padTop + 2);
+      ctx.restore();
+    }
 
     // X-axis sparse labels (start, mid1, mid2, end)
     ctx.fillStyle = PALETTE.axisText;

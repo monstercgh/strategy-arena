@@ -9,7 +9,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 import {
-  createDefaultProfile,
+  createDefaultProfile, buildChecks,
   selectNextEpisode,
   buildQuestionSpec,
   evaluateSubmission,
@@ -157,16 +157,19 @@ console.log(`[PASS] 4. L5 overfit_micro_alpha trap verified (penalty=${resTrap.b
 let progProfile = createDefaultProfile();
 assert.equal(progProfile.unlocked_level, 1);
 
-// Pass L1 (6+ rounds >= 65)
-for (let k = 0; k < 7; k++) {
+// Outcome oracle alone earns at most 30. Independent checks required.
+for (let k = 0; k < 8; k++) {
   const ep = bundle.episodes[k];
   const spec = buildQuestionSpec(ep, 1, bundle.strategies);
   const best = spec.candidate_ids
     .map((id) => ({ id, s: ep.future_engine.strategy_summary_12m[id].composite_score }))
     .sort((a, b) => b.s - a.s)[0].id;
-  const ev = evaluateSubmission(ep, 1, { pick: best }, bundle.strategies);
+  assert.equal(evaluateSubmission(ep, 1, { pick: best }, bundle.strategies).score, 30);
+  const q = buildChecks(ep,1,spec.candidate_ids);
+  const sub = {pick:best,signal:q.signal.answer,risk:q.risk.answer};
+  const ev = evaluateSubmission(ep,1,sub,bundle.strategies);
   assert.equal(ev.score, 100);
-  progProfile = updateProfileAfterRound(progProfile, { episode: ep, level: 1, submission: { pick: best }, evalResult: ev });
+  progProfile = updateProfileAfterRound(progProfile, { episode: ep, level: 1, submission: sub, evalResult: ev });
 }
 assert.equal(progProfile.unlocked_level, 2, 'Should unlock L2');
 
@@ -178,7 +181,8 @@ for (let k = 10; k < 20; k++) {
     .map((id) => ({ id, s: ep.future_engine.strategy_summary_12m[id].composite_score, dd: ep.future_engine.strategy_summary_12m[id].max_dd }))
     .sort((a, b) => b.s - a.s);
   const worst = [...ranked].sort((a, b) => (a.s - 0.35 * a.dd) - (b.s - 0.35 * b.dd))[0].id;
-  const sub = { pick: ranked[0].id, veto: worst };
+  const q = buildChecks(ep,2,spec.candidate_ids);
+  const sub = { pick: ranked[0].id, veto: worst,signal:q.signal.answer,risk:q.risk.answer };
   const ev = evaluateSubmission(ep, 2, sub, bundle.strategies);
   assert.equal(ev.score, 100);
   progProfile = updateProfileAfterRound(progProfile, { episode: ep, level: 2, submission: sub, evalResult: ev });
